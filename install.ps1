@@ -5,7 +5,7 @@
 
   .\install.ps1 -TvIp 192.168.50.82 -CertDir C:\path\to\certs
 
-  CertDir holds author.p12 and distributor.p12 (and password.txt with their password, or pass -Password).
+  CertDir holds author.p12 and distributor.p12. The password comes from -Password, password.txt in CertDir, or a prompt.
   If it also has device-profile.xml, it is sent to the TV first (Samsung certificates made for your TV's DUID need it).
 #>
 param(
@@ -59,7 +59,11 @@ $distributor = Join-Path $CertDir 'distributor.p12'
 foreach ($f in $author, $distributor) { if (-not (Test-Path $f)) { throw "Missing $f" } }
 if (-not $Password) {
   $pwFile = Join-Path $CertDir 'password.txt'
-  if (Test-Path $pwFile) { $Password = (Get-Content $pwFile -Raw).Trim() } else { throw 'Pass -Password or put password.txt in CertDir.' }
+  if (Test-Path $pwFile) { $Password = (Get-Content $pwFile -Raw).Trim() }
+  else {
+    $sec = Read-Host 'Certificate password' -AsSecureString
+    $Password = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+  }
 }
 Invoke-Sdb resign $wgt $author $distributor $Password | Out-Null
 

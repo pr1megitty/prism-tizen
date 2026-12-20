@@ -48,7 +48,8 @@ if (-not $Sdb -or -not (Test-Path $Sdb)) { throw 'TizenSdb*.exe not found. Put i
 function Invoke-Sdb {
   $out = & $Sdb @args 2>&1 | Out-String
   Write-Host $out.Trim()
-  if ($LASTEXITCODE -ne 0 -or $out -match '(?i)\b(fail|failed|error)\b') { throw "TizenSdb $($args[0]) failed" }
+  # Exit code or a leading "Error:" only: TizenSdb prints harmless lines like "Pull skipped or failed".
+  if ($LASTEXITCODE -ne 0 -or $out -match '(?im)^\s*Error:') { throw "TizenSdb $($args[0]) failed" }
   return $out
 }
 
@@ -75,6 +76,7 @@ $toolPath = '/home/owner/share/tmp/sdk_tools'
 if ((Invoke-Sdb capability $TvIp) -match 'sdk_toolpath:\s*(\S+)') { $toolPath = $Matches[1] }
 $profileXml = Join-Path $CertDir 'device-profile.xml'
 if (Test-Path $profileXml) { Invoke-Sdb permit-install $TvIp $profileXml $toolPath | Out-Null }
-Invoke-Sdb install $TvIp $wgt $toolPath | Out-Null
+$res = Invoke-Sdb install $TvIp $wgt $toolPath
+if ($res -notmatch 'install completed') { throw 'The TV did not confirm the install (see the output above).' }
 Invoke-Sdb launch $TvIp $appId | Out-Null
 Write-Host "PR1ME is installed on $TvIp." -ForegroundColor Green

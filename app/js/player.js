@@ -1,0 +1,275 @@
+// Player. On the TV it uses Samsung AVPlay, the hardware decoder that plays MKV/MP4, H.264/HEVC, AAC/AC3/EAC3
+// straight from the file. In a desktop browser (development only) it falls back to <video>.
+var player = (function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var IMAGE_SUBS = /pgs|dvd|dvb|vobsub/i;
+  var NO_TV_AUDIO = /^(dts|truehd|mlp)/i; // Samsung TVs since 2018 have no DTS decoder
+
+  // ---- engines: same small interface over AVPlay and <video>
+  var avplay = (function () {
+    var av = window.webapis && webapis.avplay;
+    if (!av) return null;
+    return {
+      open: function (url, startMs, on) {
+        av.open(url);
+        av.setDisplayRect(0, 0, 1920, 1080);
+        av.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX');
+        av.setListener({
+          onbufferingstart: function () { on.buffering(true); },
+          onbufferingcomplete: function () { on.buffering(false); },
+          onstreamcompleted: function () { on.ended(); },
+          onerror: function (e) { on.error('Playback error: ' + e); }
+        });
+        av.prepareAsync(function () {
+          var go = function () { av.play(); on.ready(); };
+          if (startMs > 0) av.seekTo(startMs, go, go); else go();
+        }, function (e) { on.error('This file could not be opened: ' + e); });
+      },
+      play: function () { av.play(); },
+      pause: function () { av.pause(); },
+      paused: function () { return av.getState() === 'PAUSED'; },
+      seek: function (ms) { av.seekTo(Math.max(0, ms)); },
+      time: function () { try { return av.getCurrentTime(); } catch (e) { return 0; } },
+      duration: function () { try { return av.getDuration(); } catch (e) { return 0; } },
+      // AVPlay numbers its tracks itself; the nth AUDIO track is the nth audio stream of the file.
+      setAudio: function (nth) {
+        var t = av.getTotalTrackInfo().filter(function (x) { return x.type === 'AUDIO'; })[nth];
+        if (t) av.setSelectTrack('AUDIO', t.index);
+      },
+      stop: function () { try { av.stop(); av.close(); } catch (e) { } }
+    };
+  })();
+
+  var html5 = (function () {
+    var v = $('html5video');
+    return {
+      open: function (url, startMs, on) {
+        v.classList.remove('hidden');
+        v.onwaiting = function () { on.buffering(true); };
+        v.onplaying = function () { on.buffering(false); };
+        v.onended = on.ended;
+        v.onerror = function () { on.error('This browser cannot play the file (the TV can)'); };
+        v.onloadedmetadata = function () { v.currentTime = startMs / 1000; v.play(); on.ready(); };
+        v.src = url;
+      },
+      play: function () { v.play(); },
+      pause: function () { v.pause(); },
+      paused: function () { return v.paused; },
+      seek: function (ms) { v.currentTime = Math.max(0, ms / 1000); },
+      time: function () { return v.currentTime * 1000; },
+      duration: function () { return (v.duration || 0) * 1000; },
+      setAudio: function () { },
+      stop: function () { v.pause(); v.removeAttribute('src'); v.load(); v.classList.add('hidden'); }
+    };
+  })();
+
+  var eng = avplay || html5;
+
+  // ---- state
+  var item, source, audio, sub, fixMode, sessionId, cues = [], timer, reportTimer, osdTimer, seekTarget = null, seekTimer;
+
+  function streams(type) { return (source.MediaStreams || []).filter(function (s) { return s.Type === type; }); }
+  function ticks(ms) { return Math.round(ms * 10000); }
+  function fmt(ms) {
+    var t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60;
+    return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function report(kind) {
+    return api.report(kind, {
+      ItemId: item.Id, MediaSourceId: source.Id, PlaySessionId: sessionId,
+      PositionTicks: ticks(seekTarget !== null ? seekTarget : eng.time()), IsPaused: eng.paused(),
+      PlayMethod: fixMode ? 'Transcode' : 'DirectPlay',
+      AudioStreamIndex: audio ? audio.Index : undefined, SubtitleStreamIndex: sub ? sub.Index : -1
+    });
+  }
+
+  // ---- subtitles: the server converts any text track to SubRip, drawn here over the video
+  function parseSrt(txt) {
+    var out = [];
+    var t = function (s) { var p = s.trim().replace(',', '.').split(':'); return (+p[0] * 3600 + +p[1] * 60 + +p[2]) * 1000; };
+    txt.replace(/\r/g, '').split(/\n\n+/).forEach(function (block) {
+      var lines = block.split('\n');
+      var i = lines[0].indexOf('-->') >= 0 ? 0 : 1;
+      if (!lines[i] || lines[i].indexOf('-->') < 0) return;
+      var se = lines[i].split('-->');
+      out.push({ a: t(se[0]), b: t(se[1]), text: lines.slice(i + 1).join('<br>').replace(/<(?!br>|\/?[ib]>)[^>]*>/g, '') });
+    });
+    return out;
+  }
+
+  function loadSub(s) {
+    sub = s; cues = []; $('subs').innerHTML = '';
+    if (!s) return;
+    fetch(api.subtitleUrl(item.Id, source.Id, s.Index)).then(function (r) { return r.text(); })
+      .then(function (txt) { if (sub === s) cues = parseSrt(txt); })
+      .catch(function () { app.toast('Subtitle did not load'); });
+  }
+
+  var lastCue = null;
+  function tick() {
+    var now = seekTarget !== null ? seekTarget : eng.time(), dur = eng.duration();
+    var c = null;
+    for (var i = 0; i < cues.length; i++) if (cues[i].a <= now && now <= cues[i].b) { c = cues[i]; break; }
+    if (c !== lastCue) { $('subs').innerHTML = c ? '<span>' + c.text + '</span>' : ''; lastCue = c; }
+    if (!$('osd').classList.contains('hidden')) {
+      $('osdFill').style.width = (dur ? now / dur * 100 : 0) + '%';
+      $('osdTime').textContent = fmt(now);
+      $('osdDur').textContent = dur ? '-' + fmt(dur - now) : '';
+    }
+  }
+
+  function osd(show) {
+    clearTimeout(osdTimer);
+    $('osd').classList.toggle('hidden', !show);
+    if (show) { tick(); osdTimer = setTimeout(function () { if (!eng.paused()) osd(false); }, 4000); }
+  }
+
+  // ---- open / close
+  function start(it, startMs) {
+    item = it;
+    source = (it.MediaSources || [])[0];
+    if (!source) return app.toast('No playable file');
+    var auds = streams('Audio');
+    audio = auds.filter(function (a) { return a.Index === source.DefaultAudioStreamIndex; })[0] || auds[0];
+    var defSub = streams('Subtitle').filter(function (s) { return s.Index === source.DefaultSubtitleStreamIndex; })[0];
+    sessionId = Date.now().toString(16);
+    $('player').classList.remove('hidden');
+    $('view').classList.add('hidden');
+    $('osdTitle').textContent = it.SeriesName ? it.SeriesName + ' - ' + it.Name : it.Name;
+    nav.setHandler(onKey);
+    loadSub(defSub && !IMAGE_SUBS.test(defSub.Codec) ? defSub : null);
+    open(startMs || 0);
+  }
+
+  function open(startMs) {
+    fixMode = !!(audio && NO_TV_AUDIO.test(audio.Codec));
+    var url = fixMode ? api.audioFixUrl(item.Id, source.Id, audio.Index, sessionId) : api.streamUrl(source.Id);
+    $('osdInfo').textContent = (fixMode ? 'Direct video, audio converted' : 'Direct play') +
+      (audio ? ' · ' + (audio.DisplayTitle || audio.Codec) : '');
+    $('spinner').classList.remove('hidden');
+    eng.open(url, startMs, {
+      ready: function () {
+        $('spinner').classList.add('hidden');
+        if (!fixMode && audio) eng.setAudio(streams('Audio').indexOf(audio));
+        report('');
+        clearInterval(timer); timer = setInterval(tick, 250);
+        clearInterval(reportTimer); reportTimer = setInterval(function () { report('/Progress'); }, 10000);
+        osd(true);
+      },
+      buffering: function (b) { $('spinner').classList.toggle('hidden', !b); },
+      ended: function () { close(true); },
+      error: function (msg) { app.toast(msg); close(false); }
+    });
+  }
+
+  function teardown() {
+    clearInterval(timer); clearInterval(reportTimer); clearTimeout(seekTimer);
+    eng.stop();
+  }
+
+  async function close(finished) {
+    var pos = eng.time();
+    await report('/Stopped').catch(function () { });
+    teardown();
+    seekTarget = null; cues = []; $('subs').innerHTML = ''; menu(false); osd(false);
+    $('spinner').classList.add('hidden');
+    if (finished && item.Type === 'Episode') {
+      var next = await nextEpisode().catch(function () { return null; });
+      if (next) return start(await api.item(next.Id), 0);
+    }
+    $('player').classList.add('hidden');
+    $('view').classList.remove('hidden');
+    nav.setHandler(null);
+    app.refresh();
+    return pos;
+  }
+
+  async function nextEpisode() {
+    var eps = await api.episodes(item.SeriesId);
+    for (var i = 0; i < eps.length - 1; i++) if (eps[i].Id === item.Id) return eps[i + 1];
+    return null;
+  }
+
+  // Restart at the same spot, e.g. after picking a DTS track that needs the audio converted.
+  function reopen() {
+    var pos = eng.time();
+    report('/Stopped');
+    teardown();
+    open(pos);
+  }
+
+  // ---- track menu
+  function menu(show) {
+    var m = $('menu');
+    m.classList.toggle('hidden', !show);
+    nav.setScope(show ? m : null);
+    if (!show) { m.innerHTML = ''; return; }
+    var html = '<h3>Audio</h3>';
+    streams('Audio').forEach(function (a, i) {
+      html += '<div class="f opt' + (a === audio ? ' on' : '') + '" data-a="' + i + '">' + esc(a.DisplayTitle || a.Codec) + '</div>';
+    });
+    html += '<h3>Subtitles</h3><div class="f opt' + (!sub ? ' on' : '') + '" data-s="-1">Off</div>';
+    streams('Subtitle').forEach(function (s, i) {
+      if (IMAGE_SUBS.test(s.Codec)) return;
+      html += '<div class="f opt' + (s === sub ? ' on' : '') + '" data-s="' + i + '">' + esc(s.DisplayTitle || s.Language || 'Track ' + (i + 1)) + '</div>';
+    });
+    m.innerHTML = html;
+    m.onclick = function (e) {
+      var el = e.target;
+      if (el.dataset.a !== undefined) {
+        var a = streams('Audio')[+el.dataset.a];
+        var needFix = NO_TV_AUDIO.test(a.Codec);
+        audio = a;
+        if (needFix || fixMode) reopen(); else eng.setAudio(+el.dataset.a);
+      } else if (el.dataset.s !== undefined) {
+        loadSub(el.dataset.s === '-1' ? null : streams('Subtitle')[+el.dataset.s]);
+      }
+      menu(false); osd(true);
+    };
+    nav.set(m.querySelector('.on') || m.querySelector('.f'));
+  }
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+
+  // Repeated presses add up; the TV seeks once, when the presses stop.
+  function seekBy(ms) {
+    var dur = eng.duration();
+    seekTarget = Math.max(0, Math.min(dur ? dur - 1000 : Infinity, (seekTarget !== null ? seekTarget : eng.time()) + ms));
+    osd(true);
+    clearTimeout(seekTimer);
+    seekTimer = setTimeout(function () { eng.seek(seekTarget); seekTarget = null; }, 700);
+  }
+
+  function toggle() {
+    if (eng.paused()) { eng.play(); osd(true); } else { eng.pause(); osd(true); clearTimeout(osdTimer); }
+    report('/Progress');
+  }
+
+  function onKey(k) {
+    if (!$('menu').classList.contains('hidden')) {
+      if (k === KEY.BACK) { menu(false); return true; }
+      return false; // arrows / OK work the menu
+    }
+    switch (k) {
+      case KEY.ENTER: case KEY.PLAYPAUSE: toggle(); break;
+      case KEY.PLAY: if (eng.paused()) toggle(); break;
+      case KEY.PAUSE: if (!eng.paused()) toggle(); break;
+      case KEY.LEFT: seekBy(-10000); break;
+      case KEY.RIGHT: seekBy(10000); break;
+      case KEY.RW: seekBy(-30000); break;
+      case KEY.FF: seekBy(30000); break;
+      case KEY.UP: menu(true); break;
+      case KEY.DOWN: osd(true); break;
+      case KEY.BACK: case KEY.STOP: close(false); break;
+    }
+    return true;
+  }
+
+  // Leaving the app (Home button) pauses playback.
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && item && !$('player').classList.contains('hidden') && !eng.paused()) { eng.pause(); report('/Progress'); }
+  });
+
+  return { start: start, _parseSrt: parseSrt };
+})();

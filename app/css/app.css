@@ -1,0 +1,90 @@
+/* Tizen 5.5 = Chromium 69: no flex gap, no inset. PR1ME colours. Sizes in rem so the layout fits any TV resolution: 1rem = 20px at 1920 wide. */
+html { font-size: calc(100vw / 96); }
+* { box-sizing: border-box; }
+body { margin: 0; background: #0B0D12; color: #fff; font-family: "SamsungOne", "Tizen Sans", sans-serif; overflow: hidden; }
+.hidden { display: none !important; }
+.dim { color: #9aa0b4; }
+
+#view { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow-y: auto; padding: 0 3rem 3rem; }
+.loading, .error { text-align: center; margin-top: 20vh; font-size: 1.4rem; color: #9aa0b4; }
+
+header { display: flex; align-items: center; padding: 1.5rem 0 0.5rem; }
+header .logo { width: 2.6rem; height: 2.6rem; margin-right: 1rem; }
+header .brand { font-size: 1.6rem; font-weight: 700; margin-right: auto; letter-spacing: 0.1rem; }
+
+/* Focus: a plain outline and a small lift. No blur or shadows: they are slow on low-end TVs. */
+.f { outline: none; }
+.sel { outline: 0.2rem solid #7C5CFF; outline-offset: 0.15rem; }
+
+.btn { display: inline-block; padding: 0.7rem 1.6rem; background: #151823; border-radius: 0.6rem; font-size: 1.2rem; margin: 0.4rem 0.6rem 0.4rem 0; }
+.btn.small { font-size: 1rem; padding: 0.5rem 1.1rem; }
+.btn.sel { background: #7C5CFF; outline: none; }
+
+h1.title { font-size: 2rem; margin: 1rem 0; }
+section h2 { font-size: 1.3rem; margin: 1.4rem 0 0.6rem; font-weight: 600; }
+.row { display: flex; overflow: hidden; padding: 0.4rem; }
+.row .card { margin-right: 1.2rem; }
+
+.card { flex: 0 0 auto; width: 11rem; }
+.card.wide { width: 18rem; }
+.card .pic { position: relative; width: 100%; height: 16.5rem; background: #151823; border-radius: 0.6rem; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 1.3rem; color: #9aa0b4; }
+.card.wide .pic { height: 10.1rem; }
+.card img { width: 100%; height: 100%; object-fit: cover; }
+.card .name { font-size: 1rem; margin-top: 0.4rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .meta { font-size: 0.85rem; color: #9aa0b4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.sel { outline: none; }
+.card.sel .pic { outline: 0.25rem solid #7C5CFF; }
+.card.sel .name { color: #b9a8ff; }
+.prog { position: absolute; left: 0; right: 0; bottom: 0; height: 0.35rem; background: rgba(0,0,0,0.6); }
+.prog div { height: 100%; background: #7C5CFF; }
+.tick { position: absolute; top: 0.4rem; right: 0.4rem; background: #7C5CFF; border-radius: 1rem; width: 1.6rem; height: 1.6rem; text-align: center; line-height: 1.6rem; font-size: 1rem; color: #fff; }
+
+.grid { display: flex; flex-wrap: wrap; padding: 0.4rem; }
+.grid .card { margin: 0 1.2rem 1.6rem 0; }
+
+.login { width: 32rem; margin: 8vh auto 0; text-align: center; }
+.biglogo { width: 7rem; height: 7rem; }
+.login h1 { margin: 0.5rem 0 0; font-size: 2.6rem; letter-spacing: 0.2rem; }
+input { display: block; width: 100%; margin: 0.8rem 0; padding: 0.9rem 1.1rem; font-size: 1.2rem; color: #fff; background: #151823; border: 0.15rem solid #262a3a; border-radius: 0.6rem; }
+input.sel, input:focus { border-color: #7C5CFF; outline: none; }
+.login .btn { width: 100%; text-align: center; margin-top: 1rem; }
+.searchbox { width: 40rem; }
+
+.backdrop { position: fixed; top: 0; right: 0; width: 70%; height: 75%; background-size: cover; background-position: center top; opacity: 0.35; z-index: -1;
+  -webkit-mask-image: linear-gradient(to left, #000 40%, transparent); mask-image: linear-gradient(to left, #000 40%, transparent); }
+.detail { max-width: 56rem; padding-top: 3rem; }
+.detail h1 { font-size: 2.6rem; margin: 0; }
+.detail h2 { font-size: 1.3rem; margin: 0.4rem 0 0; font-weight: 500; }
+.facts { margin: 0.8rem 0; color: #c8cbe0; font-size: 1.1rem; }
+.overview { font-size: 1.15rem; line-height: 1.5; color: #c8cbe0; max-height: 8.7rem; overflow: hidden; }
+.buttons { margin: 1rem 0; }
+.eplist { margin-top: 1rem; }
+.ep { display: flex; padding: 0.7rem; border-radius: 0.6rem; margin-bottom: 0.5rem; background: #121520; }
+.ep img { width: 14rem; height: 7.9rem; object-fit: cover; border-radius: 0.4rem; background: #151823; flex: 0 0 auto; margin-right: 1.2rem; }
+.ep b { font-size: 1.15rem; }
+.ep p { font-size: 0.95rem; color: #9aa0b4; margin: 0.4rem 0 0; line-height: 1.4; }
+.ep.sel { outline: 0.2rem solid #7C5CFF; background: #1a1d2c; }
+
+/* Player */
+#player { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #000; }
+#av, #html5video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+#subs { position: absolute; left: 5%; right: 5%; bottom: 8%; text-align: center; font-size: 2.2rem; line-height: 1.35; }
+#osd:not(.hidden) + #subs { bottom: 24%; }
+#subs span { background: rgba(0,0,0,0.55); padding: 0.1rem 0.6rem; border-radius: 0.3rem;
+  text-shadow: 0 0 0.2rem #000; }
+#osd { position: absolute; left: 0; right: 0; bottom: 0; padding: 4rem 4rem 2rem; background: linear-gradient(transparent, rgba(0,0,0,0.85)); }
+.osd-title { font-size: 1.6rem; font-weight: 600; margin-bottom: 1rem; }
+.osd-bar { height: 0.4rem; background: rgba(255,255,255,0.25); border-radius: 0.2rem; }
+#osdFill { height: 100%; background: #7C5CFF; border-radius: 0.2rem; }
+.osd-row { display: flex; justify-content: space-between; margin-top: 0.6rem; font-size: 1.1rem; color: #c8cbe0; }
+.osd-hint { margin-top: 0.8rem; font-size: 0.9rem; color: #7d8296; }
+#spinner { position: absolute; top: 50%; left: 50%; width: 4rem; height: 4rem; margin: -2rem 0 0 -2rem; border: 0.4rem solid rgba(255,255,255,0.2); border-top-color: #7C5CFF; border-radius: 50%; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#menu { position: absolute; top: 0; right: 0; bottom: 0; width: 28rem; background: rgba(11,13,18,0.95); padding: 2rem; overflow-y: auto; }
+#menu h3 { font-size: 1.2rem; color: #9aa0b4; margin: 1rem 0 0.5rem; }
+.opt { padding: 0.7rem 1rem; border-radius: 0.5rem; font-size: 1.1rem; }
+.opt.on::before { content: "\2713  "; color: #7C5CFF; }
+.opt.sel { background: #7C5CFF; outline: none; }
+.opt.sel.on::before { color: #fff; }
+
+#toast { position: absolute; bottom: 3rem; left: 50%; transform: translateX(-50%); background: #151823; border: 0.1rem solid #7C5CFF; padding: 0.9rem 1.6rem; border-radius: 0.6rem; font-size: 1.1rem; z-index: 10; }

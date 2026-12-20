@@ -1,0 +1,5 @@
+dist/
+tools/
+*.p12
+password.txt
+device-profile.xml

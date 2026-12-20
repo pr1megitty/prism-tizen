@@ -70,8 +70,11 @@ Invoke-Sdb resign $wgt $author $distributor $Password | Out-Null
 # 4. Install on the TV and start it.
 if (-not $TvIp) { $TvIp = Read-Host 'TV IP address' }
 Invoke-Sdb connect $TvIp | Out-Null
+# The TV's own folder for pushed packages, e.g. /home/owner/share/tmp/sdk_tools
+$toolPath = '/home/owner/share/tmp/sdk_tools'
+if ((Invoke-Sdb capability $TvIp) -match 'sdk_toolpath:\s*(\S+)') { $toolPath = $Matches[1] }
 $profileXml = Join-Path $CertDir 'device-profile.xml'
-if (Test-Path $profileXml) { Invoke-Sdb permit-install $TvIp $profileXml | Out-Null }
-Invoke-Sdb install $TvIp $wgt | Out-Null
+if (Test-Path $profileXml) { Invoke-Sdb permit-install $TvIp $profileXml $toolPath | Out-Null }
+Invoke-Sdb install $TvIp $wgt $toolPath | Out-Null
 Invoke-Sdb launch $TvIp $appId | Out-Null
 Write-Host "PR1ME is installed on $TvIp." -ForegroundColor Green

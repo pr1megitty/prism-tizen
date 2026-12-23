@@ -5,7 +5,7 @@ It's a plain HTML/JS TV app with no framework, so it stays light on low-end TVs.
 
 The one exception is DTS / TrueHD audio. Samsung TVs made since 2018 cannot decode it. PR1ME picks another track in the same language when the file has one. Otherwise the server copies the video untouched and converts only the audio (HLS).
 
-Video the TV has no decoder for (AV1 on most TVs before 2021, 10-bit H.264) does not play. The detail page says so.
+Video the TV has no decoder for (AV1 on most TVs before 2021, 10-bit H.264) cannot play directly. The detail page says so and offers "Play through the server", which converts the video to H.264 while you watch. That uses the server's CPU or GPU and its transcode folder; the temporary files are deleted when playback stops. It never starts without that button.
 
 ## What it does
 

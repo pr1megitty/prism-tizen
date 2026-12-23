@@ -117,7 +117,7 @@ var app = (function () {
       line('Video', v && [(v.Codec || '').toUpperCase(), v.Width && v.Width + '×' + v.Height, v.VideoRange !== 'SDR' && v.VideoRange, (src.Container || '').toUpperCase()].filter(Boolean).join(' · ')) +
       line('Audio', a && (a.DisplayTitle || a.Codec)) +
       line('Subtitles', langs.length ? langs.slice(0, 6).join(', ') + (langs.length > 6 ? ' +' + (langs.length - 6) : '') : 'None') +
-      (player.badVideo(src) ? '<p class="convert">This TV cannot play ' + player.badVideo(src) + ' video.</p>' : player.converts(a) ? '<p class="convert">Video plays directly. The server converts the audio.</p>' : '<p class="direct">Plays directly. No transcoding.</p>') + '</div>';
+      (player.badVideo(src) ? '<p class="convert">This TV cannot play ' + player.badVideo(src) + ' video. The server can convert it while you watch.</p>' : player.converts(a) ? '<p class="convert">Video plays directly. The server converts the audio.</p>' : '<p class="direct">Plays directly. No transcoding.</p>') + '</div>';
   }
 
   function hero(it, buttons) {
@@ -229,9 +229,10 @@ var app = (function () {
       var ep = it.Type === 'Episode';
       var more = await quiet(ep && it.SeasonId ? api.episodes(it.SeriesId, it.SeasonId) : api.similar(it.Id));
       stash = { item: it };
+      var bad = it.MediaSources && it.MediaSources[0] && player.badVideo(it.MediaSources[0]) ? ' data-server="1"' : '';
       return hero(it,
-        btn('play', 'play', pos ? 'Resume from ' + runtime(pos) : 'Play', 'data-play="' + pos + '"') +
-        (pos ? btn('restart', '', 'Start over', 'data-play="0"') : '') + toggles(it) +
+        btn('play', 'play', bad ? (pos ? 'Resume' : 'Play') + ' through the server' : pos ? 'Resume from ' + runtime(pos) : 'Play', 'data-play="' + pos + '"' + bad) +
+        (pos ? btn('restart', '', 'Start over', 'data-play="0"' + bad) : '') + toggles(it) +
         (ep && it.SeriesId ? btn('series', '', 'All episodes', 'data-id="' + it.SeriesId + '" data-type="Series"') : '')) +
         (ep ? section('More from this season', more.map(epCard).join('')) : '') + cast(it.People) + (ep ? '' : row('More like this', more));
     },
@@ -256,7 +257,7 @@ var app = (function () {
         '<p class="dim">◄ ► or OK changes a value. For text subtitles only.</p></div>' +
         '<div><h2>Preview</h2><div id="preview"><div class="subtext"><span>Do you hear that too?<br>Over there by the lake.</span></div></div>' +
         '<h2>Account</h2><p>' + esc(api.userName || 'Signed in') + '<br><span class="dim">' + esc(api.server) + '</span></p>' +
-        btn('out', '', 'Sign out', 'data-go="logout"') + '<p class="dim">PR1ME for Samsung TV 0.2.3</p></div></div>';
+        btn('out', '', 'Sign out', 'data-go="logout"') + '<p class="dim">PR1ME for Samsung TV 0.3.0</p></div></div>';
     }
   };
 
@@ -310,9 +311,14 @@ var app = (function () {
     try { tizen.application.getCurrentApplication().exit(); } catch (e) { }
   }
 
-  async function play(id, startTicks) {
+  async function play(id, startTicks, server) {
     remember();
-    try { player.start(await api.item(id), startTicks / 10000); } catch (e) { toast(e.message); }
+    try {
+      var it = await api.item(id);
+      // Never convert without asking: open the page that has the button.
+      if (!server && it.MediaSources && it.MediaSources[0] && player.badVideo(it.MediaSources[0])) return go('detail', { id: id });
+      player.start(it, startTicks / 10000, server);
+    } catch (e) { toast(e.message); }
   }
 
   async function toggle(el, flag) {
@@ -372,7 +378,7 @@ var app = (function () {
       else if (d.flag) toggle(el, d.flag);
       else if (d.season) { top.arg.season = d.season; render(d.k); }
       else if (d.person) go('person', { id: d.person, name: el.querySelector('.name').textContent });
-      else if (d.play !== undefined) play(stash.item.Id, +d.play);
+      else if (d.play !== undefined) play(stash.item.Id, +d.play, !!d.server);
       else if (d.ep) play(d.ep, +d.pos);
       else if (/^(Movie|Series|Video|MusicVideo|Episode)$/.test(d.type)) {
         if (top.screen === 'home' && el.querySelector('.prog')) { // Continue watching starts at once

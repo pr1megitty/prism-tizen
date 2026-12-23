@@ -71,7 +71,7 @@ var player = (function () {
 
   // ---- state
   var active = false, closing = false; // one playback at a time: a double OK press must not open a second
-  var item, source, audio, sub, fixMode, sessionId, cues = [], timer, reportTimer, osdTimer, seekTarget = null, seekTimer;
+  var item, source, audio, sub, viaServer = false, opening = 0, fixMode, sessionId, cues = [], timer, reportTimer, osdTimer, seekTarget = null, seekTimer;
 
   function streams(type) { return (source.MediaStreams || []).filter(function (s) { return s.Type === type; }); }
   function ticks(ms) { return Math.round(ms * 10000); }
@@ -148,12 +148,13 @@ var player = (function () {
   }
 
   // ---- open / close
-  function start(it, startMs) {
+  // server = true converts the whole video on the server. Only ever from the user's button.
+  function start(it, startMs, server) {
     if (active) return;
     var src = (it.MediaSources || [])[0];
     if (!src) return app.toast('No playable file');
     active = true;
-    item = it; source = src;
+    item = it; source = src; viaServer = !!server;
     audio = pickAudio(source);
     var defSub = streams('Subtitle').filter(function (s) { return s.Index === source.DefaultSubtitleStreamIndex; })[0];
     sessionId = Date.now().toString(16);
@@ -168,9 +169,8 @@ var player = (function () {
   }
 
   function open(startMs) {
-    fixMode = converts(audio);
-    var url = fixMode ? api.audioFixUrl(item.Id, source.Id, audio.Index, sessionId) : api.streamUrl(source.Id);
-    $('osdInfo').textContent = (fixMode ? 'Direct video, audio converted' : 'Direct play') +
+    fixMode = viaServer || converts(audio); // fixMode: the server sends HLS
+    $('osdInfo').textContent = (viaServer ? 'Converted by the server' : fixMode ? 'Direct video, audio converted' : 'Direct play') +
       (audio ? ' · ' + (audio.DisplayTitle || audio.Codec) : '');
     $('spinner').classList.remove('hidden');
     var on = {
@@ -187,14 +187,22 @@ var player = (function () {
       ended: function () { close(true); },
       error: function (msg) {
         var bad = badVideo(source);
-        app.toast(bad ? 'This TV cannot play ' + bad + ' video' : msg);
+        app.toast(viaServer ? 'The server could not convert this video. ' + msg : bad ? 'This TV cannot play ' + bad + ' video' : msg);
         close(false);
       }
     };
-    try { eng.open(url, startMs, on); } catch (e) { on.error('Playback error: ' + e.message); }
+    var go = function (url) { try { eng.open(url, startMs, on); } catch (e) { on.error('Playback error: ' + e.message); } };
+    if (!viaServer) return go(fixMode ? api.audioFixUrl(item.Id, source.Id, audio.Index, sessionId) : api.streamUrl(source.Id));
+    var mine = ++opening; // Back may be pressed before the server answers
+    api.convert(item.Id, source.Id, audio ? audio.Index : undefined).then(function (c) {
+      if (mine !== opening) return api.stopConvert(c.session);
+      sessionId = c.session;
+      go(c.url);
+    }, function (e) { if (mine === opening) on.error(e.message); });
   }
 
   function teardown() {
+    opening++;
     clearInterval(timer); clearInterval(reportTimer); clearTimeout(seekTimer); clearTimeout(checkTimer);
     eng.stop();
   }
@@ -205,11 +213,14 @@ var player = (function () {
     var stopped = report('/Stopped').catch(function () { }); // reads the position before the player closes
     teardown();
     await stopped;
+    if (fixMode) await api.stopConvert(sessionId);
     seekTarget = null; cues = []; $('subs').innerHTML = ''; menu(false); osd(false); state('');
     $('spinner').classList.add('hidden');
     if (finished && item.Type === 'Episode') {
       var next = await nextEpisode().catch(function () { return null; });
-      if (next) { active = closing = false; return start(next, 0); }
+      var bad = next && badVideo((next.MediaSources || [])[0] || {});
+      if (bad && !viaServer) { app.toast('Next episode: this TV cannot play ' + bad + ' video'); next = null; }
+      if (next) { active = closing = false; return start(next, 0, !!bad); }
     }
     active = closing = false;
     document.body.classList.remove('playing');
@@ -230,6 +241,8 @@ var player = (function () {
     var pos = eng.time();
     report('/Stopped');
     teardown();
+    if (fixMode) api.stopConvert(sessionId);
+    sessionId = Date.now().toString(16); // the old session's converted files must not be reused
     open(pos);
   }
 
@@ -310,7 +323,7 @@ var player = (function () {
       checkTimer = setTimeout(function () {
         var now = eng.time();
         // Under 20 s a jump may land on the picture it started from, which is normal.
-        if (active && Math.abs(to - from) > 20000 && Math.abs(now - from) < Math.abs(now - to)) app.toast('The TV cannot seek in this file: its seek index is not readable');
+        if (active && !fixMode && Math.abs(to - from) > 20000 && Math.abs(now - from) < Math.abs(now - to)) app.toast('The TV cannot seek in this file: its seek index is not readable');
       }, 1000);
     });
   }

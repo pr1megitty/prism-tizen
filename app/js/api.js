@@ -16,7 +16,7 @@ var api = (function () {
 
   function auth() {
     return 'MediaBrowser Client="PR1ME", Device="Samsung TV", DeviceId="' + st.deviceId +
-      '", Version="0.2.3"' + (st.token ? ', Token="' + st.token + '"' : '');
+      '", Version="0.3.0"' + (st.token ? ', Token="' + st.token + '"' : '');
   }
 
   function qs(q) {
@@ -123,6 +123,29 @@ var api = (function () {
         AllowVideoStreamCopy: true, AllowAudioStreamCopy: false, TranscodingMaxAudioChannels: 6,
         SegmentContainer: 'ts', BreakOnNonKeyFrames: true
       });
+    },
+    // Full conversion to H.264, only when the user asks for it. The server builds the link: {url, session}.
+    convert: async function (itemId, sourceId, audioIndex) {
+      var j = await req('POST', '/Items/' + itemId + '/PlaybackInfo', null, {
+        UserId: st.userId, MediaSourceId: sourceId, AudioStreamIndex: audioIndex, SubtitleStreamIndex: -1, // subtitles are drawn by the app
+        MaxStreamingBitrate: 8000000, EnableDirectPlay: false, EnableDirectStream: false, EnableTranscoding: true, AllowVideoStreamCopy: false,
+        DeviceProfile: {
+          MaxStreamingBitrate: 8000000, DirectPlayProfiles: [],
+          TranscodingProfiles: [{ Type: 'Video', Context: 'Streaming', Protocol: 'hls', Container: 'ts', VideoCodec: 'h264', AudioCodec: 'aac', MaxAudioChannels: '6' }],
+          CodecProfiles: [{ Type: 'Video', Codec: 'h264', Conditions: [
+            { Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '8', IsRequired: false },
+            { Condition: 'LessThanEqual', Property: 'Width', Value: '1920', IsRequired: false },
+            { Condition: 'LessThanEqual', Property: 'VideoLevel', Value: '41', IsRequired: false }] }],
+          SubtitleProfiles: [{ Format: 'srt', Method: 'External' }]
+        }
+      });
+      var src = j && j.MediaSources && j.MediaSources[0];
+      if (!src || !src.TranscodingUrl) throw new Error('The server did not offer a converted stream');
+      return { url: st.server + src.TranscodingUrl, session: j.PlaySessionId };
+    },
+    // Ends the conversion and deletes its temporary files.
+    stopConvert: function (session) {
+      return req('DELETE', '/Videos/ActiveEncodings', { deviceId: st.deviceId, playSessionId: session }).catch(function () { });
     },
     subtitleUrl: function (itemId, sourceId, index) {
       return st.server + '/Videos/' + itemId + '/' + sourceId + '/Subtitles/' + index + '/0/Stream.srt?api_key=' + st.token;

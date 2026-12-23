@@ -8,11 +8,31 @@ var KEY = {
 
 var nav = (function () {
   var cur = null;
-  var scope = document.body; // where focusable elements are looked for (the view, or an open menu)
+  var lastMain = null; // where Right returns to from the side bar
+  var scope = document.body; // where focusable elements are looked for (the page, or an open menu)
 
   function visible(el) {
     var r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
+  }
+  function inRail(el) { return !!el.closest('#rail'); }
+
+  // Scroll the row sideways and the page up or down, just enough. A whole section (title + row) is kept in view.
+  function reveal(el) {
+    var rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    var row = el.closest('.row');
+    if (row) {
+      var a = row.getBoundingClientRect(), e = el.getBoundingClientRect(), peek = 5 * rem;
+      if (e.left < a.left + peek) row.scrollLeft -= a.left + peek - e.left;
+      else if (e.right > a.right - peek) row.scrollLeft += e.right - a.right + peek;
+    }
+    var box = el.closest('#menu') || el.closest('#view');
+    if (!box) return;
+    var b = box.getBoundingClientRect(), top = 5 * rem, bottom = 2 * rem;
+    var r = (el.closest('section') || el).getBoundingClientRect();
+    if (r.height > b.height - top - bottom) r = el.getBoundingClientRect();
+    if (r.top < b.top + top) box.scrollTop -= b.top + top - r.top;
+    else if (r.bottom > b.bottom - bottom) box.scrollTop += r.bottom - b.bottom + bottom;
   }
 
   function set(el) {
@@ -20,7 +40,8 @@ var nav = (function () {
     if (cur) cur.classList.remove('sel');
     cur = el;
     el.classList.add('sel');
-    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (scope === document.body && !inRail(el)) lastMain = el;
+    reveal(el);
   }
 
   function first() {
@@ -30,30 +51,39 @@ var nav = (function () {
 
   function move(dir) {
     if (!cur || !scope.contains(cur)) return first();
-    var a = cur.getBoundingClientRect();
-    var ax = a.left + a.width / 2, ay = a.top + a.height / 2;
-    var best = null, bestScore = Infinity;
-    var all = scope.querySelectorAll('.f');
-    for (var i = 0; i < all.length; i++) {
-      var el = all[i];
-      if (el === cur || !visible(el)) continue;
-      var b = el.getBoundingClientRect();
-      var bx = b.left + b.width / 2, by = b.top + b.height / 2;
-      var dx = bx - ax, dy = by - ay;
-      var main, side;
-      var sameRow = b.bottom > a.top && b.top < a.bottom; // left/right never leave the row
-      if (dir === KEY.LEFT) { main = -dx; side = dy; if (b.right > a.left + 1 || !sameRow) continue; }
-      else if (dir === KEY.RIGHT) { main = dx; side = dy; if (b.left < a.right - 1 || !sameRow) continue; }
-      else if (dir === KEY.UP) { main = -dy; side = dx; if (b.bottom > a.top + 1) continue; }
-      else { main = dy; side = dx; if (b.top < a.bottom - 1) continue; }
-      // Rows first: being off-axis costs much more than being far.
-      var score = main + Math.abs(side) * 3;
-      if (score < bestScore) { bestScore = score; best = el; }
+    var rail = inRail(cur);
+    if (rail && dir === KEY.RIGHT) {
+      return set(lastMain && document.contains(lastMain) ? lastMain : document.querySelector('#view .f'));
     }
-    if (best) set(best);
+    var a = cur.getBoundingClientRect(), ax = a.left + a.width / 2;
+    var across = dir === KEY.LEFT || dir === KEY.RIGHT;
+    var found = [], nearest = Infinity;
+    scope.querySelectorAll('.f').forEach(function (el) {
+      if (el === cur || inRail(el) !== rail || !visible(el)) return;
+      var b = el.getBoundingClientRect(), gap;
+      if (across && (b.bottom <= a.top || b.top >= a.bottom)) return; // left/right never leave the row
+      if (dir === KEY.LEFT) gap = a.left - b.right;
+      else if (dir === KEY.RIGHT) gap = b.left - a.right;
+      else if (dir === KEY.UP) gap = a.top - b.bottom;
+      else gap = b.top - a.bottom;
+      if (gap < -1) return;
+      nearest = Math.min(nearest, gap);
+      found.push({ el: el, gap: gap, side: across ? 0 : Math.abs(b.left + b.width / 2 - ax) });
+    });
+    // The closest row wins, then the best aligned element in it. A short row is never skipped.
+    found = found.filter(function (f) { return f.gap <= nearest + 24; });
+    found.sort(function (x, y) { return x.side - y.side || x.gap - y.gap; });
+    if (found.length) set(found[0].el);
+    else if (dir === KEY.LEFT && !rail) {
+      var home = document.querySelector('#rail .on');
+      if (home && scope.contains(home) && visible(home)) set(home);
+    }
   }
 
-  var handler = null; // set by the screen or the player; returns true when it used the key
+  var handler = null; // set by the player; returns true when it used the key
+
+  var downKey = null, downAt = 0; // a key that repeats without being let go is held
+  document.addEventListener('keyup', function () { downKey = null; });
 
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode;
@@ -68,7 +98,13 @@ var nav = (function () {
     }
     if (k === KEY.ESC || k === KEY.BACKSPACE) k = KEY.BACK; // desktop browser testing
     e.preventDefault();
-    if (handler && handler(k)) return;
+    var now = Date.now(), held = k === downKey && now - downAt < 1000;
+    downKey = k; downAt = now;
+    if (held && (k === KEY.ENTER || k === KEY.BACK || k === KEY.PLAYPAUSE)) return; // one press, one action
+    if (handler && handler(k, held)) return;
+    if (cur && cur.dataset.set && scope.contains(cur) && (k === KEY.LEFT || k === KEY.RIGHT || k === KEY.ENTER)) {
+      return subStyle.adjust(cur, k === KEY.LEFT ? -1 : k === KEY.RIGHT ? 1 : 0);
+    }
     if (k >= 37 && k <= 40) move(k);
     else if (k === KEY.ENTER && cur) {
       if (cur.tagName === 'INPUT') cur.focus();
@@ -79,7 +115,6 @@ var nav = (function () {
   return {
     set: set,
     first: first,
-    move: move,
     get cur() { return cur; },
     setScope: function (el) { scope = el || document.body; },
     setHandler: function (h) { handler = h; }

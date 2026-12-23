@@ -3,15 +3,17 @@
 PR1ME, the direct-play Jellyfin client, for Samsung Tizen TVs (2017+, Tizen 3.0 and newer).
 It's a plain HTML/JS TV app with no framework, so it stays light on low-end TVs. Video plays through Samsung **AVPlay**, the TV's hardware decoder, straight from the original file (`/Videos/{id}/stream?static=true`): nothing is transcoded.
 
-The one exception is DTS / TrueHD audio. Samsung TVs made since 2018 cannot decode it. For those tracks, the server copies the video untouched and converts only the audio (HLS).
+The one exception is DTS / TrueHD audio. Samsung TVs made since 2018 cannot decode it. PR1ME picks another track in the same language when the file has one. Otherwise the server copies the video untouched and converts only the audio (HLS).
 
 ## What it does
 
 - Sign in to a Jellyfin server
-- Home: Continue watching, Next up, Libraries, and Latest in each library
-- Library grid, movie pages, and show → season → episode pages
-- Search, using the TV's on-screen keyboard
-- Player: resume, OK to play or pause, ←/→ to seek 10s, ⏪/⏩ to seek 30s, ↑ for audio and subtitle tracks, Back to stop
+- Side bar: Home, Search, History, Settings
+- Home: Continue watching, Next up, Libraries, Latest in each library, Favourites
+- Movie, episode and show pages with media info, cast, watched / favourite buttons and "More like this"
+- Watch history grouped by day
+- Subtitle style for this TV (size, colour, outline, shadow, background, height), in Settings and in the player menu
+- Player: OK to play or pause, ←/→ to seek 10s (hold for 30s steps), ⏪/⏩ to seek 30s, ↑ for tracks and subtitle style, Back to stop
 - Text subtitles (SRT/ASS/VTT, converted to SRT by the server). Picture subtitles (PGS/VobSub) are not shown.
 - Progress is reported to Jellyfin. The next episode starts on its own.
 

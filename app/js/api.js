@@ -6,6 +6,7 @@ var api = (function () {
     server: s.getItem('server') || '',
     token: s.getItem('token'),
     userId: s.getItem('userId'),
+    userName: s.getItem('userName') || '',
     deviceId: s.getItem('deviceId')
   };
   if (!st.deviceId) {
@@ -15,7 +16,7 @@ var api = (function () {
 
   function auth() {
     return 'MediaBrowser Client="PR1ME", Device="Samsung TV", DeviceId="' + st.deviceId +
-      '", Version="0.1.0"' + (st.token ? ', Token="' + st.token + '"' : '');
+      '", Version="0.2.0"' + (st.token ? ', Token="' + st.token + '"' : '');
   }
 
   function qs(q) {
@@ -48,13 +49,22 @@ var api = (function () {
     st.server = srv; st.token = null;
     var j = await req('POST', '/Users/AuthenticateByName', null, { Username: user, Pw: pw })
       .catch(function (e) { throw new Error(/401/.test(e.message) ? 'Wrong username or password' : e.message); });
-    st.token = j.AccessToken; st.userId = j.User.Id;
-    s.setItem('server', srv); s.setItem('token', st.token); s.setItem('userId', st.userId);
+    st.token = j.AccessToken; st.userId = j.User.Id; st.userName = j.User.Name || '';
+    s.setItem('server', srv); s.setItem('token', st.token); s.setItem('userId', st.userId); s.setItem('userName', st.userName);
   }
 
   function logout() {
     st.token = null; st.userId = null;
     s.removeItem('token'); s.removeItem('userId');
+  }
+
+  // Newer servers use the first path, older ones the second.
+  function setFlag(path, oldPath, id, on) {
+    var m = on ? 'POST' : 'DELETE';
+    return req(m, path + id, { userId: st.userId }).catch(function (e) {
+      if (!st.token) throw e;
+      return req(m, u(oldPath + id));
+    });
   }
 
   function items(j) { return (j && j.Items) || j || []; }
@@ -63,11 +73,12 @@ var api = (function () {
   return {
     get loggedIn() { return !!(st.token && st.server); },
     get server() { return st.server; },
+    get userName() { return st.userName; },
     login: login,
     logout: logout,
     views: async function () { return items(await get(u('/Views'))); },
     resume: async function () { return items(await get(u('/Items/Resume'), { Limit: 16, MediaTypes: 'Video', Fields: FIELDS })); },
-    nextUp: async function () { return items(await get('/Shows/NextUp', { UserId: st.userId, Limit: 16, Fields: FIELDS })); },
+    nextUp: async function (seriesId) { return items(await get('/Shows/NextUp', { UserId: st.userId, SeriesId: seriesId, Limit: 16, Fields: FIELDS })); },
     latest: async function (parentId) { return items(await get(u('/Items/Latest'), { ParentId: parentId, Limit: 16, Fields: FIELDS })); },
     browse: async function (parentId, start) {
       var j = await get(u('/Items'), {
@@ -76,6 +87,19 @@ var api = (function () {
       });
       return { items: j.Items, total: j.TotalRecordCount };
     },
+    favorites: async function () {
+      return items(await get(u('/Items'), { Filters: 'IsFavorite', Recursive: true, IncludeItemTypes: 'Movie,Series', SortBy: 'SortName', Limit: 24 }));
+    },
+    similar: async function (id) { return items(await get('/Items/' + id + '/Similar', { userId: st.userId, limit: 14 })); },
+    byPerson: async function (id) {
+      return items(await get(u('/Items'), { PersonIds: id, Recursive: true, IncludeItemTypes: 'Movie,Series', SortBy: 'ProductionYear', SortOrder: 'Descending', Limit: 60 }));
+    },
+    // Newest first. The server also sends rows that were never played; the caller drops them.
+    history: async function (types, start, limit) {
+      return items(await get(u('/Items'), { Recursive: true, SortBy: 'DatePlayed', SortOrder: 'Descending', IncludeItemTypes: types, StartIndex: start, Limit: limit }));
+    },
+    setFavorite: function (id, on) { return setFlag('/UserFavoriteItems/', '/FavoriteItems/', id, on); },
+    setPlayed: function (id, on) { return setFlag('/UserPlayedItems/', '/PlayedItems/', id, on); },
     search: async function (term) {
       return items(await get(u('/Items'), { SearchTerm: term, Recursive: true, IncludeItemTypes: 'Movie,Series,Episode', Limit: 40, Fields: FIELDS }));
     },

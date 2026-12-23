@@ -256,7 +256,7 @@ var app = (function () {
         '<p class="dim">◄ ► or OK changes a value. For text subtitles only.</p></div>' +
         '<div><h2>Preview</h2><div id="preview"><div class="subtext"><span>Do you hear that too?<br>Over there by the lake.</span></div></div>' +
         '<h2>Account</h2><p>' + esc(api.userName || 'Signed in') + '<br><span class="dim">' + esc(api.server) + '</span></p>' +
-        btn('out', '', 'Sign out', 'data-go="logout"') + '<p class="dim">PR1ME for Samsung TV 0.2.1</p></div></div>';
+        btn('out', '', 'Sign out', 'data-go="logout"') + '<p class="dim">PR1ME for Samsung TV 0.2.2</p></div></div>';
     }
   };
 

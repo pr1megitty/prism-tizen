@@ -32,7 +32,7 @@ var player = (function () {
       play: function () { if (live()) av.play(); },
       pause: function () { if (live()) av.pause(); },
       paused: function () { return av.getState() === 'PAUSED'; },
-      seek: function (ms) { if (live()) av.seekTo(Math.max(0, ms)); },
+      seek: function (ms, done) { if (live()) av.seekTo(ms, done, done); }, // done also on failure: seekTo() checks where it landed
       time: function () { try { return av.getCurrentTime(); } catch (e) { return 0; } },
       duration: function () { try { return av.getDuration(); } catch (e) { return 0; } },
       // AVPlay numbers its tracks itself; the nth AUDIO track is the nth audio stream of the file.
@@ -59,7 +59,7 @@ var player = (function () {
       play: function () { v.play(); },
       pause: function () { v.pause(); },
       paused: function () { return v.paused; },
-      seek: function (ms) { v.currentTime = Math.max(0, ms / 1000); },
+      seek: function (ms, done) { v.onseeked = done; v.currentTime = ms / 1000; },
       time: function () { return v.currentTime * 1000; },
       duration: function () { return (v.duration || 0) * 1000; },
       setAudio: function () { },
@@ -185,7 +185,7 @@ var player = (function () {
   }
 
   function teardown() {
-    clearInterval(timer); clearInterval(reportTimer); clearTimeout(seekTimer);
+    clearInterval(timer); clearInterval(reportTimer); clearTimeout(seekTimer); clearTimeout(checkTimer);
     eng.stop();
   }
 
@@ -266,25 +266,43 @@ var player = (function () {
     if (seekTarget === null) state(show && eng.paused() ? 'Paused' : '');
   }
 
-  // A press moves 10 s. Holding the button makes it 30 s, then 30 s more every 300 ms.
-  var holdAt = 0, holding = false;
-  function seekKey(dir, held) {
-    if (!held) { holding = false; holdAt = Date.now(); return seekBy(dir * 10000); }
-    if (Date.now() - holdAt < 300) return;
+  // A press moves `first` seconds. Holding the button speeds up: twice 30 s, twice 5 min, then 10 min a step.
+  var STEPS = [30, 30, 300, 300, 600], holdAt = 0, step = 0;
+  function seekKey(dir, held, first) {
+    if (!held) { step = first === 30 ? 1 : 0; holdAt = Date.now(); return seekBy(dir * first * 1000); }
+    if (Date.now() - holdAt < 500) return; // slow enough to let go in time
     holdAt = Date.now();
-    seekBy(dir * (holding ? 30000 : 20000));
-    holding = true;
+    var s = STEPS[Math.min(step, STEPS.length - 1)] - (step ? 0 : first); // the press itself is part of the first 30 s
+    step++;
+    seekBy(dir * s * 1000, true);
   }
 
   // Repeated presses add up; the TV seeks once, when the presses stop.
-  function seekBy(ms) {
-    var dur = eng.duration();
-    seekTarget = Math.max(0, Math.min(dur ? dur - 1000 : Infinity, (seekTarget !== null ? seekTarget : eng.time()) + ms));
+  function seekBy(ms, held) {
+    var dur = eng.duration(), from = seekTarget !== null ? seekTarget : eng.time();
+    // Big steps stop 30 s before the end, so holding the button does not finish the movie.
+    var end = !dur ? Infinity : held ? Math.max(from, dur - 30000) : dur - 1000;
+    seekTarget = Math.max(0, Math.min(end, from + ms));
     osd(true);
     var jump = seekTarget - eng.time();
     state((jump < 0 ? '\u2212' : '+') + fmt(Math.abs(jump)));
     clearTimeout(seekTimer);
-    seekTimer = setTimeout(function () { eng.seek(seekTarget); seekTarget = null; state(eng.paused() ? 'Paused' : ''); }, 700);
+    seekTimer = setTimeout(function () { var to = seekTarget; seekTarget = null; state(eng.paused() ? 'Paused' : ''); seekTo(to); }, 700);
+  }
+
+  // The TV cannot seek a file whose header does not lead to its index: it stays where it was, without an error.
+  var checkTimer;
+  function seekTo(to) {
+    var from = eng.time();
+    clearTimeout(checkTimer);
+    eng.seek(to, function () {
+      clearTimeout(checkTimer);
+      checkTimer = setTimeout(function () {
+        var now = eng.time();
+        // Under 20 s a jump may land on the picture it started from, which is normal.
+        if (active && Math.abs(to - from) > 20000 && Math.abs(now - from) < Math.abs(now - to)) app.toast('The TV cannot seek in this file: its seek index is not readable');
+      }, 1000);
+    });
   }
 
   function toggle() {
@@ -301,10 +319,10 @@ var player = (function () {
       case KEY.ENTER: case KEY.PLAYPAUSE: toggle(); break;
       case KEY.PLAY: if (eng.paused()) toggle(); break;
       case KEY.PAUSE: if (!eng.paused()) toggle(); break;
-      case KEY.LEFT: seekKey(-1, held); break;
-      case KEY.RIGHT: seekKey(1, held); break;
-      case KEY.RW: seekBy(-30000); break;
-      case KEY.FF: seekBy(30000); break;
+      case KEY.LEFT: seekKey(-1, held, 10); break;
+      case KEY.RIGHT: seekKey(1, held, 10); break;
+      case KEY.RW: seekKey(-1, held, 30); break;
+      case KEY.FF: seekKey(1, held, 30); break;
       case KEY.UP: controls($('osd').classList.contains('hidden')); break;
       case KEY.DOWN: menu(true); break;
       case KEY.BACK: if (app.again('Press Back again to stop')) close(false); break;

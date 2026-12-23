@@ -13,7 +13,7 @@ The one exception is DTS / TrueHD audio. Samsung TVs made since 2018 cannot deco
 - Movie, episode and show pages with media info, cast, watched / favourite buttons and "More like this"
 - Watch history grouped by day
 - Subtitle style for this TV (size, colour, outline, shadow, background, height), in Settings and in the player menu
-- Player: OK to play or pause, ←/→ to seek 10s (hold for 30s steps), ⏪/⏩ to seek 30s, ↓ for tracks and subtitle style, ↑ to hide or show the controls, Back twice to stop
+- Player: OK to play or pause, ←/→ to seek 10s (hold for 30s, then 5 min, then 10 min steps), ⏪/⏩ to seek 30s, ↓ for tracks and subtitle style, ↑ to hide or show the controls, Back twice to stop
 - Text subtitles (SRT/ASS/VTT, converted to SRT by the server). Picture subtitles (PGS/VobSub) are not shown.
 - Progress is reported to Jellyfin. The next episode starts on its own.
 

@@ -126,6 +126,8 @@ input.sel, input:focus { border-color: #fff; outline: none; }
 body.playing { background: transparent; }
 body.playing #rail { display: none; }
 #html5video { background: #000; }
+/* The TV paints an empty "missing plugin" label, a white dot, in the middle of this element. AVPlay does not draw in it. */
+#av { visibility: hidden; }
 #av, #html5video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 #subs, .subtext { position: absolute; left: 5%; right: 5%; text-align: center; font-size: var(--sub-size); font-weight: 600; line-height: 1.3; color: var(--sub-color); text-shadow: var(--sub-shadow); }
 #subs { bottom: var(--sub-lift); }
@@ -149,3 +151,4 @@ body.playing #rail { display: none; }
 .opt.sel { background: #fff; color: #101014; }
 
 #toast { position: absolute; bottom: 3rem; left: 50%; transform: translateX(-50%); background: var(--s3); padding: 1rem 1.6rem; border-radius: 0.5rem; z-index: 10; }
+body.playing #toast { top: 3rem; bottom: auto; background: rgba(41,41,44,0.95); }

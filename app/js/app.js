@@ -27,6 +27,14 @@ var app = (function () {
     clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.add('hidden'); }, 4000);
   }
 
+  // Leaving needs two presses: the first shows msg, the second, while it is still on screen, returns true.
+  function again(msg) {
+    var t = document.getElementById('toast');
+    if (!t.classList.contains('hidden') && t.textContent === msg) { t.classList.add('hidden'); return true; }
+    toast(msg);
+    return false;
+  }
+
   // Load pictures only when they scroll into view: the TV has little memory.
   var io = new IntersectionObserver(function (es) {
     es.forEach(function (e) {
@@ -248,7 +256,7 @@ var app = (function () {
         '<p class="dim">◄ ► or OK changes a value. For text subtitles only.</p></div>' +
         '<div><h2>Preview</h2><div id="preview"><div class="subtext"><span>Do you hear that too?<br>Over there by the lake.</span></div></div>' +
         '<h2>Account</h2><p>' + esc(api.userName || 'Signed in') + '<br><span class="dim">' + esc(api.server) + '</span></p>' +
-        btn('out', '', 'Sign out', 'data-go="logout"') + '<p class="dim">PR1ME for Samsung TV 0.2.0</p></div></div>';
+        btn('out', '', 'Sign out', 'data-go="logout"') + '<p class="dim">PR1ME for Samsung TV 0.2.1</p></div></div>';
     }
   };
 
@@ -298,6 +306,7 @@ var app = (function () {
 
   function back() {
     if (stack.length > 1) { stack.pop(); render(stack[stack.length - 1].focusKey); return; }
+    if (!again('Press Back again to exit PR1ME')) return;
     try { tizen.application.getCurrentApplication().exit(); } catch (e) { }
   }
 
@@ -387,7 +396,7 @@ var app = (function () {
   setInterval(function () { var c = document.getElementById('clock'); if (c) c.textContent = time(new Date()); }, 20000);
 
   return {
-    toast: toast, back: back, go: go,
+    toast: toast, again: again, back: back, go: go,
     refresh: function () { render(stack[stack.length - 1].focusKey); }
   };
 })();

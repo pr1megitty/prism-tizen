@@ -16,7 +16,7 @@ var api = (function () {
 
   function auth() {
     return 'MediaBrowser Client="PR1ME", Device="Samsung TV", DeviceId="' + st.deviceId +
-      '", Version="0.2.0"' + (st.token ? ', Token="' + st.token + '"' : '');
+      '", Version="0.2.1"' + (st.token ? ', Token="' + st.token + '"' : '');
   }
 
   function qs(q) {

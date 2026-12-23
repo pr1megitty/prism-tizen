@@ -260,6 +260,12 @@ var player = (function () {
   // Big sign in the middle: paused, or how far the seek will jump.
   function state(txt) { $('state').textContent = txt; $('state').classList.toggle('hidden', !txt); }
 
+  // Up hides the controls, also while paused, and brings them back.
+  function controls(show) {
+    osd(show);
+    if (seekTarget === null) state(show && eng.paused() ? 'Paused' : '');
+  }
+
   // A press moves 10 s. Holding the button makes it 30 s, then 30 s more every 300 ms.
   var holdAt = 0, holding = false;
   function seekKey(dir, held) {
@@ -299,9 +305,10 @@ var player = (function () {
       case KEY.RIGHT: seekKey(1, held); break;
       case KEY.RW: seekBy(-30000); break;
       case KEY.FF: seekBy(30000); break;
-      case KEY.UP: menu(true); break;
-      case KEY.DOWN: osd(true); break;
-      case KEY.BACK: case KEY.STOP: close(false); break;
+      case KEY.UP: controls($('osd').classList.contains('hidden')); break;
+      case KEY.DOWN: menu(true); break;
+      case KEY.BACK: if (app.again('Press Back again to stop')) close(false); break;
+      case KEY.STOP: close(false); break;
     }
     return true;
   }

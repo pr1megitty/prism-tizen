@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="http://pr1me.lol/tizen" version="0.2.0" viewmodes="maximized">
+        id="http://pr1me.lol/tizen" version="0.2.1" viewmodes="maximized">
     <tizen:application id="PR1MEtizen.PR1ME" package="PR1MEtizen" required_version="2.3"/>
     <tizen:profile name="tv-samsung"/>
     <name>PR1ME</name>

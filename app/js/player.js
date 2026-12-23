@@ -85,6 +85,12 @@ var player = (function () {
       return !NO_TV_AUDIO.test(a.Codec) && a.Language === def.Language && !/comment|descri/i.test((a.Title || '') + (a.DisplayTitle || ''));
     })[0] || def;
   }
+  // Name of the video format when this TV has no decoder for it, else ''. Newer TVs do play AV1, so ask the TV.
+  function badVideo(src) {
+    var v = (src.MediaStreams || []).filter(function (s) { return s.Type === 'Video'; })[0] || {};
+    if (/^av1$/i.test(v.Codec) && !(window.MediaSource && MediaSource.isTypeSupported('video/mp4; codecs="av01.0.08M.' + (v.BitDepth === 10 ? '10' : '08') + '"'))) return 'AV1';
+    return /^h264$/i.test(v.Codec) && v.BitDepth === 10 ? '10-bit H.264' : '';
+  }
   function converts(a) { return !!(a && NO_TV_AUDIO.test(a.Codec)); }
   function fmt(ms) {
     var t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60;
@@ -179,7 +185,11 @@ var player = (function () {
       },
       buffering: function (b) { $('spinner').classList.toggle('hidden', !b); },
       ended: function () { close(true); },
-      error: function (msg) { app.toast(msg); close(false); }
+      error: function (msg) {
+        var bad = badVideo(source);
+        app.toast(bad ? 'This TV cannot play ' + bad + ' video' : msg);
+        close(false);
+      }
     };
     try { eng.open(url, startMs, on); } catch (e) { on.error('Playback error: ' + e.message); }
   }
@@ -336,5 +346,5 @@ var player = (function () {
     if (document.hidden && item && !$('player').classList.contains('hidden') && !eng.paused()) { eng.pause(); state('Paused'); report('/Progress'); }
   });
 
-  return { start: start, pickAudio: pickAudio, converts: converts };
+  return { start: start, pickAudio: pickAudio, converts: converts, badVideo: badVideo };
 })();

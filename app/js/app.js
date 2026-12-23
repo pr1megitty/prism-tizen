@@ -117,7 +117,7 @@ var app = (function () {
       line('Video', v && [(v.Codec || '').toUpperCase(), v.Width && v.Width + '×' + v.Height, v.VideoRange !== 'SDR' && v.VideoRange, (src.Container || '').toUpperCase()].filter(Boolean).join(' · ')) +
       line('Audio', a && (a.DisplayTitle || a.Codec)) +
       line('Subtitles', langs.length ? langs.slice(0, 6).join(', ') + (langs.length > 6 ? ' +' + (langs.length - 6) : '') : 'None') +
-      (player.converts(a) ? '<p class="convert">Video plays directly. The server converts the audio.</p>' : '<p class="direct">Plays directly. No transcoding.</p>') + '</div>';
+      (player.badVideo(src) ? '<p class="convert">This TV cannot play ' + player.badVideo(src) + ' video.</p>' : player.converts(a) ? '<p class="convert">Video plays directly. The server converts the audio.</p>' : '<p class="direct">Plays directly. No transcoding.</p>') + '</div>';
   }
 
   function hero(it, buttons) {
@@ -256,7 +256,7 @@ var app = (function () {
         '<p class="dim">◄ ► or OK changes a value. For text subtitles only.</p></div>' +
         '<div><h2>Preview</h2><div id="preview"><div class="subtext"><span>Do you hear that too?<br>Over there by the lake.</span></div></div>' +
         '<h2>Account</h2><p>' + esc(api.userName || 'Signed in') + '<br><span class="dim">' + esc(api.server) + '</span></p>' +
-        btn('out', '', 'Sign out', 'data-go="logout"') + '<p class="dim">PR1ME for Samsung TV 0.2.2</p></div></div>';
+        btn('out', '', 'Sign out', 'data-go="logout"') + '<p class="dim">PR1ME for Samsung TV 0.2.3</p></div></div>';
     }
   };
 

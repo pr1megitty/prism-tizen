@@ -9,8 +9,12 @@ var player = (function () {
   var avplay = (function () {
     var av = window.webapis && webapis.avplay;
     if (!av) return null;
+    // AVPlay throws INVALID_STATE for commands sent while it is still loading or already closed.
+    function live() { var s = av.getState(); return s === 'PLAYING' || s === 'PAUSED'; }
+    function shut() { try { av.stop(); } catch (e) { } try { av.close(); } catch (e) { } }
     return {
       open: function (url, startMs, on) {
+        shut(); // anything left open makes open() fail
         av.open(url);
         av.setDisplayRect(0, 0, 1920, 1080);
         av.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX');
@@ -25,10 +29,10 @@ var player = (function () {
           if (startMs > 0) av.seekTo(startMs, go, go); else go();
         }, function (e) { on.error('This file could not be opened: ' + e); });
       },
-      play: function () { av.play(); },
-      pause: function () { av.pause(); },
+      play: function () { if (live()) av.play(); },
+      pause: function () { if (live()) av.pause(); },
       paused: function () { return av.getState() === 'PAUSED'; },
-      seek: function (ms) { av.seekTo(Math.max(0, ms)); },
+      seek: function (ms) { if (live()) av.seekTo(Math.max(0, ms)); },
       time: function () { try { return av.getCurrentTime(); } catch (e) { return 0; } },
       duration: function () { try { return av.getDuration(); } catch (e) { return 0; } },
       // AVPlay numbers its tracks itself; the nth AUDIO track is the nth audio stream of the file.
@@ -36,7 +40,7 @@ var player = (function () {
         var t = av.getTotalTrackInfo().filter(function (x) { return x.type === 'AUDIO'; })[nth];
         if (t) av.setSelectTrack('AUDIO', t.index);
       },
-      stop: function () { try { av.stop(); av.close(); } catch (e) { } }
+      stop: shut
     };
   })();
 
@@ -66,6 +70,7 @@ var player = (function () {
   var eng = avplay || html5;
 
   // ---- state
+  var active = false, closing = false; // one playback at a time: a double OK press must not open a second
   var item, source, audio, sub, fixMode, sessionId, cues = [], timer, reportTimer, osdTimer, seekTarget = null, seekTimer;
 
   function streams(type) { return (source.MediaStreams || []).filter(function (s) { return s.Type === type; }); }
@@ -127,14 +132,17 @@ var player = (function () {
 
   // ---- open / close
   function start(it, startMs) {
-    item = it;
-    source = (it.MediaSources || [])[0];
-    if (!source) return app.toast('No playable file');
+    if (active) return;
+    var src = (it.MediaSources || [])[0];
+    if (!src) return app.toast('No playable file');
+    active = true;
+    item = it; source = src;
     var auds = streams('Audio');
     audio = auds.filter(function (a) { return a.Index === source.DefaultAudioStreamIndex; })[0] || auds[0];
     var defSub = streams('Subtitle').filter(function (s) { return s.Index === source.DefaultSubtitleStreamIndex; })[0];
     sessionId = Date.now().toString(16);
     $('player').classList.remove('hidden');
+    document.body.classList.add('playing');
     $('view').classList.add('hidden');
     $('osdTitle').textContent = it.SeriesName ? it.SeriesName + ' - ' + it.Name : it.Name;
     nav.setHandler(onKey);
@@ -148,10 +156,11 @@ var player = (function () {
     $('osdInfo').textContent = (fixMode ? 'Direct video, audio converted' : 'Direct play') +
       (audio ? ' · ' + (audio.DisplayTitle || audio.Codec) : '');
     $('spinner').classList.remove('hidden');
-    eng.open(url, startMs, {
+    var on = {
       ready: function () {
         $('spinner').classList.add('hidden');
-        if (!fixMode && audio) eng.setAudio(streams('Audio').indexOf(audio));
+        // A refused track switch must not stop the timers below from starting.
+        try { if (!fixMode && audio) eng.setAudio(streams('Audio').indexOf(audio)); } catch (e) { app.toast('Audio track could not be selected'); }
         report('');
         clearInterval(timer); timer = setInterval(tick, 250);
         clearInterval(reportTimer); reportTimer = setInterval(function () { report('/Progress'); }, 10000);
@@ -160,7 +169,8 @@ var player = (function () {
       buffering: function (b) { $('spinner').classList.toggle('hidden', !b); },
       ended: function () { close(true); },
       error: function (msg) { app.toast(msg); close(false); }
-    });
+    };
+    try { eng.open(url, startMs, on); } catch (e) { on.error('Playback error: ' + e.message); }
   }
 
   function teardown() {
@@ -169,25 +179,28 @@ var player = (function () {
   }
 
   async function close(finished) {
-    var pos = eng.time();
-    await report('/Stopped').catch(function () { });
+    if (closing) return;
+    closing = true;
+    var stopped = report('/Stopped').catch(function () { }); // reads the position before the player closes
     teardown();
+    await stopped;
     seekTarget = null; cues = []; $('subs').innerHTML = ''; menu(false); osd(false);
     $('spinner').classList.add('hidden');
     if (finished && item.Type === 'Episode') {
       var next = await nextEpisode().catch(function () { return null; });
-      if (next) return start(await api.item(next.Id), 0);
+      if (next) { active = closing = false; return start(next, 0); }
     }
+    active = closing = false;
+    document.body.classList.remove('playing');
     $('player').classList.add('hidden');
     $('view').classList.remove('hidden');
     nav.setHandler(null);
     app.refresh();
-    return pos;
   }
 
   async function nextEpisode() {
     var eps = await api.episodes(item.SeriesId);
-    for (var i = 0; i < eps.length - 1; i++) if (eps[i].Id === item.Id) return eps[i + 1];
+    for (var i = 0; i < eps.length - 1; i++) if (eps[i].Id === item.Id) return api.item(eps[i + 1].Id);
     return null;
   }
 
